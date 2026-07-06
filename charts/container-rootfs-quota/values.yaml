@@ -1,0 +1,58 @@
+clientBurst: 100
+clientQps: 50
+enablePprof: false
+httpBindAddress: 0.0.0.0:443
+tlsCertPath: /etc/infrawaves/pki/tls.crt
+tlsKeyPath: /etc/infrawaves/pki/tls.key
+clusterIssuerName: selfsigned
+resyncPeriod: 10h
+requeueDuration: 5s
+disableLeaderElection: true
+webhook:
+  enabled: true
+  # pkg/validating implements full AdmissionReview handling, so the webhook
+  # fails closed: Quota CREATE/UPDATE is rejected when the agent is unreachable.
+  failurePolicy: Fail
+  timeoutSeconds: 10
+
+runtime:
+  # Both docker and containerd are implemented. Default is containerd.
+  type: containerd
+  docker:
+    apiVersion: "1.41"
+    dataRoot: /data/docker
+  containerd:
+    dataRoot: /var/lib/containerd
+    stateRoot: /run/containerd
+    hostProcRoot: /host/proc
+    runtimeStateRoot: /run/containerd/io.containerd.runtime.v2.task
+
+driver:
+  # Both xfs and ext4 are implemented. Default is ext4, which requires
+  # backingFsBlockDev to point at a real mounted block device such as /dev/dm-0.
+  type: ext4
+  # Backing filesystem block device used for project-quota operations.
+  # REQUIRED: there is no default. Set it to the mounted block device path,
+  # for example /dev/dm-0. Installation is aborted when this is left empty.
+  backingFsBlockDev: ""
+
+agent:
+  # Optional label selector scoping which Pods on the node are considered for
+  # quota. Leave empty to consider all Pods on the node. Set it to only apply
+  # quota to Pods matching specific labels, for example
+  # "resource.example.com/instance-name,resource.example.com/managed=true".
+  podSelector: ""
+  # Optional rootfs quota applied to Pods without the quota annotation or a matching Quota.
+  # Leave empty to keep unmanaged Pods unchanged.
+  defaultQuota: "10Gi"
+  # Annotation key read from a Pod to declare a rootfs quota.
+  annotationKey: rootfs.paas.infrawaves.com/quota
+  image: registry.example.com/paas/container-rootfs-quota:v1.0
+  tolerations:
+  - key: node-role.kubernetes.io/control-plane
+    operator: Exists
+  affinity: {}
+  priorityClassName: system-node-critical
+  service:
+    type: ClusterIP
+    port: 443

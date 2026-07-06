@@ -1,0 +1,72 @@
+# Demo resources for validating container-rootfs-quota with the ext4 driver.
+#
+# Prerequisites:
+# - The Helm chart has already been installed.
+# - The agent is running with runtime.type=docker and driver.type=ext4.
+# - The agent is configured with a real ext4 block device path, for example:
+#     --set driver.type=ext4
+#     --set driver.backingFsBlockDev=/dev/dm-0
+# - The target nodes already enabled ext4 project quota and mounted the
+#   backing filesystem with prjquota.
+#
+# Apply:
+#   kubectl apply -f demo.yaml
+#
+# Quick checks:
+#   kubectl -n rootfs-quota-ext4-demo get pod,cq
+#   kubectl -n rootfs-quota-ext4-demo get cq ext4-quota-demo -o yaml
+#   kubectl -n rootfs-quota-ext4-demo describe cq ext4-quota-demo
+#   kubectl -n rootfs-quota-ext4-demo describe pod ext4-quota-demo
+#
+# Enforcement check:
+#   kubectl -n rootfs-quota-ext4-demo exec -it ext4-quota-demo -- sh
+#   id
+#   dd if=/dev/zero of=/tmp/rootfs-quota-demo.bin bs=1M count=80
+#   # The write should fail after it exceeds the configured 64Mi quota.
+#
+# Notes:
+# - Do not write into an extra mounted volume when testing, or you will bypass
+#   the container root filesystem quota.
+# - This Pod runs as a non-root user to make ext4 quota behavior easier to
+#   observe during manual validation.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rootfs-quota-ext4-demo
+
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ext4-quota-demo
+  namespace: rootfs-quota-ext4-demo
+  labels:
+    app: ext4-quota-demo
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+  containers:
+  - name: app
+    image: busybox:1.36.1
+    imagePullPolicy: IfNotPresent
+    command:
+    - sh
+    - -ec
+    - |
+      mkdir -p /tmp/work
+      echo "ext4-quota-demo is ready"
+      sleep 36000
+
+---
+apiVersion: paas.infrawaves.com/v1alpha1
+kind: Quota
+metadata:
+  name: ext4-quota-demo
+  namespace: rootfs-quota-ext4-demo
+spec:
+  pod: ext4-quota-demo
+  sizeByContainer:
+    app: 64Mi

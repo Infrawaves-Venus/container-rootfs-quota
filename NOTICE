@@ -1,0 +1,19 @@
+container-rootfs-quota
+Copyright 2026 infrawaves
+
+This product includes software developed at
+the container-rootfs-quota project (https://github.com/infrawaves-venus/container-rootfs-quota).
+
+This product also includes software developed at Docker, Inc. (https://www.docker.com).
+
+pkg/quota/quota_linux.go is derived from Moby (Docker):
+  https://github.com/moby/moby/blob/master/daemon/internal/quota/projectquota.go
+  Copyright 2012-2017 Docker, Inc.
+  Licensed under the Apache License, Version 2.0.
+
+The original Moby NOTICE follows:
+
+  Docker
+  Copyright 2012-2017 Docker, Inc.
+
+  This product includes software developed at Docker, Inc. (https://www.docker.com).

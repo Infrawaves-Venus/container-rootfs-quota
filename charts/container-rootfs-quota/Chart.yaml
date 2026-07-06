@@ -1,0 +1,6 @@
+apiVersion: v2
+name: container-rootfs-quota
+description: Kubernetes node agent for enforcing container root filesystem quotas.
+type: application
+version: 0.1.0
+appVersion: 0.1.0

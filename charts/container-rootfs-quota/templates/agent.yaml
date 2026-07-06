@@ -1,0 +1,192 @@
+{{- include "container-rootfs-quota.validateValues" . }}
+{{- $listenPort := last (splitList ":" .Values.httpBindAddress) }}
+{{- $isDockerRuntime := eq .Values.runtime.type "docker" }}
+{{- $isContainerdRuntime := eq .Values.runtime.type "containerd" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+data:
+  agent.yaml: |+
+    client-burst: {{ .Values.clientBurst }}
+    client-qps: {{ .Values.clientQps }}
+    disable-leader-election: {{ .Values.disableLeaderElection }}
+    driver-type: {{ .Values.driver.type | quote }}
+    enable-pprof: {{ .Values.enablePprof }}
+    http-bind-address: {{ .Values.httpBindAddress }}
+    backing-fs-block-dev: {{ .Values.driver.backingFsBlockDev | quote }}
+    requeue-duration: {{ .Values.requeueDuration }}
+    resync-period: {{ .Values.resyncPeriod }}
+    runtime-type: {{ .Values.runtime.type | quote }}
+    containerd-host-proc-root: {{ .Values.runtime.containerd.hostProcRoot | quote }}
+    containerd-runtime-state-root: {{ .Values.runtime.containerd.runtimeStateRoot | quote }}
+    tls-cert-path: {{ .Values.tlsCertPath }}
+    tls-key-path: {{ .Values.tlsKeyPath }}
+    pod-selector: {{ .Values.agent.podSelector | quote }}
+    default-quota: {{ .Values.agent.defaultQuota | quote }}
+    annotation-key: {{ .Values.agent.annotationKey | quote }}
+
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: {{ .Release.Name }}
+spec:
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}
+      k8s-app: {{ .Release.Name }}
+  updateStrategy:
+    type: OnDelete
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}
+        k8s-app: {{ .Release.Name }}
+    spec:
+      serviceAccountName: {{ .Release.Name }}
+      {{- with .Values.agent.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+      - name: agent
+        image: {{ .Values.agent.image }}
+        command:
+        - agent
+        args:
+        - --vklog=4
+        env:
+        {{- if $isDockerRuntime }}
+        - name: DOCKER_API_VERSION
+          value: {{ .Values.runtime.docker.apiVersion | quote }}
+        {{- end }}
+        - name: IV_NODE_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+        ports:
+        - name: https
+          containerPort: {{ $listenPort }}
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: https
+            scheme: HTTPS
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: https
+            scheme: HTTPS
+        volumeMounts:
+        {{- if $isDockerRuntime }}
+        - name: docker-sock
+          mountPath: /var/run/docker.sock
+        - name: docker-data
+          mountPath: {{ .Values.runtime.docker.dataRoot }}
+          mountPropagation: Bidirectional
+        {{- end }}
+        {{- if $isContainerdRuntime }}
+        - name: host-proc
+          mountPath: /host/proc
+          readOnly: true
+        - name: containerd-data
+          mountPath: {{ .Values.runtime.containerd.dataRoot }}
+          mountPropagation: Bidirectional
+        - name: containerd-state
+          mountPath: {{ .Values.runtime.containerd.stateRoot }}
+          readOnly: true
+        {{- end }}
+        - name: config
+          mountPath: /etc/infrawaves/agent.yaml
+          subPath: agent.yaml
+          readOnly: true
+        - name: tls
+          mountPath: /etc/infrawaves/pki
+          readOnly: true
+        - name: backing-device
+          mountPath: {{ .Values.driver.backingFsBlockDev }}
+          readOnly: true
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+        securityContext:
+          privileged: true
+      tolerations:
+        {{- toYaml .Values.agent.tolerations | nindent 6 }}
+      volumes:
+      {{- if $isDockerRuntime }}
+      - name: docker-sock
+        hostPath:
+          path: /var/run/docker.sock
+          type: Socket
+      - name: docker-data
+        hostPath:
+          path: {{ .Values.runtime.docker.dataRoot }}
+          type: DirectoryOrCreate
+      {{- end }}
+      {{- if $isContainerdRuntime }}
+      - name: host-proc
+        hostPath:
+          path: /proc
+          type: Directory
+      - name: containerd-data
+        hostPath:
+          path: {{ .Values.runtime.containerd.dataRoot }}
+          type: DirectoryOrCreate
+      - name: containerd-state
+        hostPath:
+          path: {{ .Values.runtime.containerd.stateRoot }}
+          type: Directory
+      {{- end }}
+      - name: config
+        configMap:
+          name: {{ .Release.Name }}
+          items:
+          - key: agent.yaml
+            path: agent.yaml
+      - name: tls
+        secret:
+          secretName: {{ .Release.Name }}
+      - name: backing-device
+        hostPath:
+          path: {{ .Values.driver.backingFsBlockDev }}
+          type: BlockDevice
+      priorityClassName: {{ .Values.agent.priorityClassName }}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: {{ .Release.Name }}
+spec:
+  type: {{ .Values.agent.service.type | default "ClusterIP" }}
+  selector:
+    app: {{ .Release.Name }}
+  ports:
+  - name: https
+    port: {{ .Values.agent.service.port | default 443 }}
+    targetPort: https
+
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  secretName: {{ .Release.Name }}
+  issuerRef:
+    name: {{ .Values.clusterIssuerName }}
+    kind: ClusterIssuer
+  dnsNames:
+  - {{ .Release.Name }}.{{ .Release.Namespace }}.svc
+  - {{ .Release.Name }}.{{ .Release.Namespace }}.svc.cluster.local

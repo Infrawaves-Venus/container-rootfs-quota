@@ -1,0 +1,36 @@
+{{- if .Values.webhook.enabled }}
+{{- $listenPort := last (splitList ":" .Values.httpBindAddress) }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: {{ .Release.Name }}
+  annotations:
+    cert-manager.io/inject-ca-from: {{ .Release.Namespace }}/{{ .Release.Name }}
+webhooks:
+- name: validate.quota.paas.infrawaves.com
+  admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: {{ .Release.Name }}
+      namespace: {{ .Release.Namespace }}
+      path: /validate
+      port: {{ $listenPort }}
+  failurePolicy: {{ .Values.webhook.failurePolicy | default "Ignore" }}
+  matchPolicy: Equivalent
+  namespaceSelector: {}
+  objectSelector: {}
+  rules:
+  - apiGroups:
+    - paas.infrawaves.com
+    apiVersions:
+    - v1alpha1
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - quotas
+    scope: '*'
+  sideEffects: None
+  timeoutSeconds: {{ .Values.webhook.timeoutSeconds | default 10 }}
+{{- end }}
